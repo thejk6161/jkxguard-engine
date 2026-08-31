@@ -1,4 +1,4 @@
-name: jkxguard-dev
+﻿name: jkxguard-dev
 
 services:
   jkx-gateway-api:
@@ -193,6 +193,39 @@ services:
         - python
         - -c
         - "import urllib.request,sys; sys.exit(0 if urllib.request.urlopen('http://127.0.0.1:8084/', timeout=2).status==200 else 1)"
+      interval: 15s
+      timeout: 3s
+      retries: 3
+      start_period: 10s
+
+  jkx-remediator:
+    build:
+      context: ..
+      dockerfile: services/auto-remediator/Dockerfile
+    image: jkxguard/remediator:dev
+    container_name: jkx-remediator
+    restart: unless-stopped
+    environment:
+      JKX_SERVICE_NAME: jkx-remediator
+      JKX_REDIS_URL: redis://jkx-redis:6379/0
+      JKX_LOG_LEVEL: INFO
+      JKX_VERDICT_PREFIX: jkx.verdicts
+      JKX_HEALTH_PORT: "8085"
+      JKX_DRY_RUN: "true"
+      JKX_AUTO_FIX_NON_PROD: "true"
+      JKX_AWS_ENABLED: ${JKX_AWS_ENABLED:-false}
+      AWS_DEFAULT_REGION: ${AWS_DEFAULT_REGION:-us-east-2}
+      AWS_ACCESS_KEY_ID: ${AWS_ACCESS_KEY_ID:-}
+      AWS_SECRET_ACCESS_KEY: ${AWS_SECRET_ACCESS_KEY:-}
+    depends_on:
+      jkx-redis:
+        condition: service_healthy
+    healthcheck:
+      test:
+        - CMD
+        - python
+        - -c
+        - "import urllib.request,sys; sys.exit(0 if urllib.request.urlopen('http://127.0.0.1:8085/', timeout=2).status==200 else 1)"
       interval: 15s
       timeout: 3s
       retries: 3

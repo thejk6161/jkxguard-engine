@@ -315,7 +315,7 @@ def decide_action(
 def determine_handler(resource_type: str, decision: AuditDecision) -> str:
     """Map resource type + decision to a remediation handler name."""
     rt = resource_type.lower()
-    if decision in (AuditDecision.SUPPRESS, AuditDecision.TICKET_ONLY, AuditDecision.ESCALATE_HUMAN):
+    if decision == AuditDecision.SUPPRESS:
         return "noop.log_only"
     if "s3" in rt and "bucket" in rt:
         return "aws_s3.block_public_access"

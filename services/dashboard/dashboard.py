@@ -268,6 +268,85 @@ async def api_health() -> JSONResponse:
     return JSONResponse({"services": results, "timestamp": datetime.now(UTC).isoformat()})
 
 
+@app.get("/api/approvals")
+async def api_approvals() -> JSONResponse:
+    """List pending remediation approvals."""
+    r = await get_redis()
+    try:
+        pending_ids = await r.smembers("jkx:approvals:pending")
+    except Exception:
+        return JSONResponse([])
+
+    approvals = []
+    for aid_bytes in pending_ids:
+        aid = aid_bytes.decode() if isinstance(aid_bytes, bytes) else aid_bytes
+        data = await r.hgetall(f"jkx:approvals:pending:{aid}")
+        if data:
+            decoded = {
+                (k.decode() if isinstance(k, bytes) else k): (v.decode() if isinstance(v, bytes) else v)
+                for k, v in data.items()
+            }
+            if decoded.get("status") == "pending":
+                approvals.append(decoded)
+    approvals.sort(key=lambda x: float(x.get("risk_score", 0)), reverse=True)
+    return JSONResponse(approvals)
+
+
+@app.post("/api/approvals/{approval_id}/approve")
+async def approve_action(approval_id: str) -> JSONResponse:
+    """Approve a pending remediation action."""
+    r = await get_redis()
+    key = f"jkx:approvals:pending:{approval_id}"
+    exists = await r.exists(key)
+    if not exists:
+        return JSONResponse({"error": "approval not found"}, status_code=404)
+    await r.hset(key, "status", "approved")
+    await r.hset(key, "approved_at", datetime.now(UTC).isoformat())
+    await r.sadd("jkx:approvals:done", approval_id)
+    return JSONResponse({"status": "approved", "approval_id": approval_id})
+
+
+@app.post("/api/approvals/{approval_id}/reject")
+async def reject_action(approval_id: str) -> JSONResponse:
+    """Reject a pending remediation action."""
+    r = await get_redis()
+    key = f"jkx:approvals:pending:{approval_id}"
+    exists = await r.exists(key)
+    if not exists:
+        return JSONResponse({"error": "approval not found"}, status_code=404)
+    await r.hset(key, "status", "rejected")
+    await r.srem("jkx:approvals:pending", approval_id)
+    return JSONResponse({"status": "rejected", "approval_id": approval_id})
+
+
+@app.get("/api/remediations")
+async def api_remediations() -> JSONResponse:
+    """List recent remediation actions."""
+    entries = await get_stream_entries("jkx.remediations", count=50)
+    results = []
+    for e in entries:
+        result_raw = e.get("result")
+        result = {}
+        if result_raw:
+            try:
+                result = json.loads(result_raw)
+            except json.JSONDecodeError:
+                pass
+        results.append({
+            "event_id": e.get("event_id", ""),
+            "handler": e.get("handler", ""),
+            "target": e.get("target", ""),
+            "resource_id": e.get("resource_id", ""),
+            "status": e.get("status", ""),
+            "action_taken": result.get("action_taken", e.get("action_taken", "")),
+            "risk_score": e.get("risk_score", ""),
+            "decision": e.get("decision", ""),
+            "executed_at": e.get("executed_at", ""),
+            "dry_run": e.get("dry_run", ""),
+        })
+    return JSONResponse(results)
+
+
 DASHBOARD_HTML = r"""<!DOCTYPE html>
 <html lang="en">
 <head>
