@@ -1,0 +1,32 @@
+# Credentials — NEVER commit these
+.env
+*.pem
+*.key
+
+# AWS
+infrastructure/secrets/*
+!infrastructure/secrets/bootstrap-secrets.sh
+!infrastructure/secrets/.gitkeep
+
+# Python
+*.pyc
+__pycache__/
+.venv/
+*.egg-info/
+
+# Docker
+docker-compose.override.yml
+
+# IDE
+.vscode/settings.json
+.idea/
+
+# OS
+.DS_Store
+Thumbs.db
+
+# Build artifacts
+requirements.lock
+*.tfstate
+*.tfstate.backup
+.terraform/

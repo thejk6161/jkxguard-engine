@@ -1,0 +1,203 @@
+name: jkxguard-dev
+
+services:
+  jkx-gateway-api:
+    build:
+      context: ..
+      dockerfile: services/gateway-api/Dockerfile
+    image: jkxguard/gateway-api:dev
+    container_name: jkx-gateway-api
+    restart: unless-stopped
+    environment:
+      JKX_SERVICE_NAME: jkx-gateway-api
+      JKX_ENVIRONMENT: local
+      JKX_LOG_LEVEL: INFO
+      JKX_REDIS_URL: redis://jkx-redis:6379/0
+      JKX_WEBHOOK_HMAC_SECRET: dev-local-hmac-secret-do-not-use-anywhere-else
+      JKX_REQUIRE_SIGNATURE: "true"
+      JKX_HMAC_MAX_SKEW_S: "300"
+      JKX_STREAM_PREFIX: jkx.events
+      JKX_STREAM_MAXLEN: "1000000"
+      JKX_BACKPRESSURE_THRESHOLD: "750000"
+      JKX_IDEMPOTENCY_TTL_S: "86400"
+      JKX_MAX_BODY_BYTES: "524288"
+      JKX_RATE_LIMIT_CAPACITY: "500"
+      JKX_RATE_LIMIT_REFILL_PER_S: "250"
+    command:
+      - main:app
+      - --host
+      - 0.0.0.0
+      - --port
+      - "8080"
+      - --workers
+      - "2"
+      - --no-access-log
+    ports:
+      - "8080:8080"
+    depends_on:
+      jkx-redis:
+        condition: service_healthy
+    healthcheck:
+      test:
+        - CMD
+        - python
+        - -c
+        - "import urllib.request,sys; sys.exit(0 if urllib.request.urlopen('http://127.0.0.1:8080/readyz', timeout=2).status==200 else 1)"
+      interval: 10s
+      timeout: 3s
+      retries: 5
+      start_period: 20s
+
+  jkx-redis:
+    image: redis:7.4-alpine
+    container_name: jkx-redis
+    restart: unless-stopped
+    command:
+      - redis-server
+      - --appendonly
+      - "yes"
+      - --maxmemory
+      - 512mb
+      - --maxmemory-policy
+      - noeviction
+    ports:
+      - "6379:6379"
+    volumes:
+      - jkx-redis-dev-data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 5
+      start_period: 5s
+
+  jkx-cloud-auditor:
+    build:
+      context: ..
+      dockerfile: services/cloud-auditor/Dockerfile
+    image: jkxguard/cloud-auditor:dev
+    container_name: jkx-cloud-auditor
+    restart: unless-stopped
+    environment:
+      JKX_SERVICE_NAME: jkx-cloud-auditor
+      JKX_REDIS_URL: redis://jkx-redis:6379/0
+      JKX_CONSUMER_GROUP: jkx-auditors
+      JKX_LOG_LEVEL: INFO
+      JKX_STREAM_PREFIX: jkx.events
+      JKX_VERDICT_PREFIX: jkx.verdicts
+      JKX_DLQ_PREFIX: jkx.dlq
+      JKX_BATCH_SIZE: "10"
+      JKX_BLOCK_MS: "5000"
+      JKX_HEALTH_PORT: "8081"
+      JKX_AWS_ENABLED: ${JKX_AWS_ENABLED:-false}
+      AWS_DEFAULT_REGION: ${AWS_DEFAULT_REGION:-us-east-2}
+      AWS_ACCESS_KEY_ID: ${AWS_ACCESS_KEY_ID:-}
+      AWS_SECRET_ACCESS_KEY: ${AWS_SECRET_ACCESS_KEY:-}
+    depends_on:
+      jkx-redis:
+        condition: service_healthy
+    healthcheck:
+      test:
+        - CMD
+        - python
+        - -c
+        - "import urllib.request,sys; sys.exit(0 if urllib.request.urlopen('http://127.0.0.1:8081/', timeout=2).status==200 else 1)"
+      interval: 10s
+      timeout: 3s
+      retries: 5
+      start_period: 15s
+
+  jkx-dashboard:
+    build:
+      context: ..
+      dockerfile: services/dashboard/Dockerfile
+    image: jkxguard/dashboard:dev
+    container_name: jkx-dashboard
+    restart: unless-stopped
+    environment:
+      JKX_SERVICE_NAME: jkx-dashboard
+      JKX_REDIS_URL: redis://jkx-redis:6379/0
+      JKX_LOG_LEVEL: INFO
+      JKX_STREAM_PREFIX: jkx.events
+      JKX_VERDICT_PREFIX: jkx.verdicts
+      JKX_DLQ_PREFIX: jkx.dlq
+    ports:
+      - "8082:8082"
+    depends_on:
+      jkx-redis:
+        condition: service_healthy
+    healthcheck:
+      test:
+        - CMD
+        - python
+        - -c
+        - "import urllib.request,sys; sys.exit(0 if urllib.request.urlopen('http://127.0.0.1:8082/healthz', timeout=2).status==200 else 1)"
+      interval: 10s
+      timeout: 3s
+      retries: 5
+      start_period: 15s
+
+  jkx-auto-scanner:
+    build:
+      context: ..
+      dockerfile: services/auto-scanner/Dockerfile
+    image: jkxguard/auto-scanner:dev
+    container_name: jkx-auto-scanner
+    restart: unless-stopped
+    environment:
+      JKX_SERVICE_NAME: jkx-auto-scanner
+      JKX_GATEWAY_URL: http://jkx-gateway-api:8080
+      JKX_WEBHOOK_HMAC_SECRET: dev-local-hmac-secret-do-not-use-anywhere-else
+      JKX_SCAN_INTERVAL_S: ${JKX_SCAN_INTERVAL_S:-300}
+      JKX_LOG_LEVEL: INFO
+      JKX_HEALTH_PORT: "8083"
+      JKX_AWS_ENABLED: ${JKX_AWS_ENABLED:-false}
+      AWS_DEFAULT_REGION: ${AWS_DEFAULT_REGION:-us-east-2}
+      AWS_ACCESS_KEY_ID: ${AWS_ACCESS_KEY_ID:-}
+      AWS_SECRET_ACCESS_KEY: ${AWS_SECRET_ACCESS_KEY:-}
+    depends_on:
+      jkx-gateway-api:
+        condition: service_healthy
+    healthcheck:
+      test:
+        - CMD
+        - python
+        - -c
+        - "import urllib.request,sys; sys.exit(0 if urllib.request.urlopen('http://127.0.0.1:8083/', timeout=2).status==200 else 1)"
+      interval: 30s
+      timeout: 3s
+      retries: 3
+      start_period: 15s
+
+  jkx-notifier:
+    build:
+      context: ..
+      dockerfile: services/notifier/Dockerfile
+    image: jkxguard/notifier:dev
+    container_name: jkx-notifier
+    restart: unless-stopped
+    environment:
+      JKX_SERVICE_NAME: jkx-notifier
+      JKX_REDIS_URL: redis://jkx-redis:6379/0
+      JKX_LOG_LEVEL: INFO
+      JKX_VERDICT_PREFIX: jkx.verdicts
+      JKX_HEALTH_PORT: "8084"
+      JKX_DISCORD_WEBHOOK_URL: ${JKX_DISCORD_WEBHOOK_URL:-}
+      JKX_SLACK_WEBHOOK_URL: ${JKX_SLACK_WEBHOOK_URL:-}
+    depends_on:
+      jkx-redis:
+        condition: service_healthy
+    healthcheck:
+      test:
+        - CMD
+        - python
+        - -c
+        - "import urllib.request,sys; sys.exit(0 if urllib.request.urlopen('http://127.0.0.1:8084/', timeout=2).status==200 else 1)"
+      interval: 15s
+      timeout: 3s
+      retries: 3
+      start_period: 10s
+
+volumes:
+  jkx-redis-dev-data:
+    name: jkx-redis-dev-data

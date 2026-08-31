@@ -1,0 +1,24 @@
+# theJkxguard engine — Phase 1 dependency manifest.
+#
+# Minimal set the gateway service actually imports at runtime.  Additional
+# cloud SDKs and observability agents move in as their consumers land in
+# Phase 2 (cloud-auditor) and Phase 3 (auto-remediator).  Keeping this file
+# lean shrinks build time, cuts the CVE surface, and reduces the odds of a
+# resolver conflict blocking a build.  The full multi-cloud manifest is
+# preserved as requirements-full-phase2plus.txt.reference until those
+# services are actually built.
+
+# --- ASGI runtime -----------------------------------------------------------------
+fastapi>=0.115.0,<0.120.0
+uvicorn[standard]>=0.32.0,<0.40.0
+
+# --- Contracts, config, serialization ---------------------------------------------
+pydantic>=2.9.0,<3.0.0
+pydantic-settings>=2.6.0,<3.0.0
+orjson>=3.10.7,<4.0.0
+
+# --- Async broker client ----------------------------------------------------------
+redis[hiredis]>=5.2.0,<7.0.0
+
+# --- Observability ----------------------------------------------------------------
+prometheus-client>=0.21.0,<1.0.0
