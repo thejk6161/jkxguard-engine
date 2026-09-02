@@ -211,7 +211,7 @@ services:
       JKX_LOG_LEVEL: INFO
       JKX_VERDICT_PREFIX: jkx.verdicts
       JKX_HEALTH_PORT: "8085"
-      JKX_DRY_RUN: "true"
+      JKX_DRY_RUN: ${JKX_DRY_RUN:-true}
       JKX_AUTO_FIX_NON_PROD: "true"
       JKX_AWS_ENABLED: ${JKX_AWS_ENABLED:-false}
       AWS_DEFAULT_REGION: ${AWS_DEFAULT_REGION:-us-east-2}

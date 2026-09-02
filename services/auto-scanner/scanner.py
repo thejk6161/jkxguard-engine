@@ -1,4 +1,4 @@
-"""theJkxguard engine — Auto Scanner.
+﻿"""theJkxguard engine â€” Auto Scanner.
 
 Runs on a configurable schedule (default: every 5 minutes). Walks the AWS
 account looking for security problems, then feeds each finding into the
@@ -145,7 +145,7 @@ class AWSAccountScanner:
 
     async def connect(self) -> None:
         if not self._enabled:
-            LOG.info("AWS scanning DISABLED — will generate simulated findings")
+            LOG.info("AWS scanning DISABLED â€” will generate simulated findings")
             return
         try:
             import boto3
@@ -158,7 +158,7 @@ class AWSAccountScanner:
             self._account_id = identity["Account"]
             LOG.info(f"AWS connected: account={self._account_id} region={self._region}")
         except Exception as exc:
-            LOG.error(f"AWS connection failed: {exc} — using simulated findings")
+            LOG.error(f"AWS connection failed: {exc} â€” using simulated findings")
             self._enabled = False
 
     async def scan(self) -> list[dict[str, Any]]:
@@ -223,7 +223,23 @@ class AWSAccountScanner:
                 LOG.debug(f"Skipping bucket {name}: {exc}")
 
             try:
-                self._s3.get_public_access_block(Bucket=name)
+                pab = self._s3.get_public_access_block(Bucket=name)
+                config = pab.get("PublicAccessBlockConfiguration", {})
+                all_blocked = all(config.get(k, False) for k in ["BlockPublicAcls", "IgnorePublicAcls", "BlockPublicPolicy", "RestrictPublicBuckets"])
+                if not all_blocked:
+                    alerts.append(build_alert(
+                        external_id=f"s3-public-block-disabled-{name}",
+                        severity="medium",
+                        resource_type="AWS::S3::Bucket",
+                        resource_id=name,
+                        resource_urn=f"arn:aws:s3:::{name}",
+                        rule_id="S3.PUBLIC-BLOCK-DISABLED",
+                        title=f"Bucket '{name}' has PublicAccessBlock disabled",
+                        description="PublicAccessBlock is configured but one or more settings are disabled, leaving the bucket potentially exposed.",
+                        cvss_score=5.0,
+                        cwe_ids=["CWE-284"],
+                        evidence=config,
+                    ))
             except self._s3.exceptions.NoSuchPublicAccessBlockConfiguration:
                 alerts.append(build_alert(
                     external_id=f"s3-no-public-block-{name}",
@@ -504,7 +520,7 @@ async def main() -> None:
     stop = asyncio.Event()
 
     def handle_sig(sig: int) -> None:
-        LOG.info(f"Signal {sig} — stopping")
+        LOG.info(f"Signal {sig} â€” stopping")
         stop.set()
 
     for sig in (signal.SIGINT, signal.SIGTERM):
